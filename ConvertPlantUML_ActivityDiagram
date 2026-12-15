@@ -1,0 +1,98 @@
+import zlib
+import requests
+
+PLANTUML_SERVER = "https://www.plantuml.com/plantuml"
+
+# --- Step 1: Your UML Diagram ---
+uml_text = r"""
+@startuml
+title Password Reset via Email – Activity Diagram
+
+|User|
+start
+:Click "Forgot password?";
+:Enter registered email;
+:Submit request;
+
+|Web App|
+if (Email exists?) then (yes)
+  :Generate reset token;
+  :Store token with expiry;
+  :Create reset link (includes token);
+
+  |Email Service|
+  :Send reset email;
+
+  |User|
+  :Open email and click reset link;
+
+  |Web App|
+  if (Token valid and not expired?) then (yes)
+    :Render "Set new password" form;
+
+    |User|
+    :Enter new password + confirm;
+
+    |Web App|
+    if (Passwords match\nand meet policy?) then (yes)
+      :Hash password (e.g., bcrypt/argon2);
+      :Update user record;
+      :Invalidate token;
+      :Log security event;
+      :Show success + login link;
+      stop
+    else (no)
+      :Show error (mismatch/weak);
+      -[#gray]-> Render "Set new password" form;
+    endif
+
+  else (no)
+    :Show error (invalid/expired token);
+    :Offer to resend reset link;
+    stop
+  endif
+
+else (no)
+  :Show neutral message:\n"If the email exists, a link was sent.";
+  stop
+endif
+@enduml
+"""
+
+# --- Step 2: Encode UML text ---
+def plantuml_encode(text: str) -> str:
+    alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+    data = zlib.compress(text.encode("utf-8"))[2:-4]  # raw deflate
+
+    encoded = ""
+    for i in range(0, len(data), 3):
+        b = data[i:i+3]
+        if len(b) == 3:
+            n = (b[0] << 16) | (b[1] << 8) | b[2]
+            encoded += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63] \
+                     + alphabet[(n >> 6) & 63] + alphabet[n & 63]
+        elif len(b) == 2:
+            n = (b[0] << 16) | (b[1] << 8)
+            encoded += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63] \
+                     + alphabet[(n >> 6) & 63]
+        else:
+            n = b[0] << 16
+            encoded += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63]
+    return encoded
+
+# --- Step 3: Generate Diagram ---
+def generate_diagram(uml_text, filename="diagram.png"):
+    encoded = plantuml_encode(uml_text)
+    url = f"{PLANTUML_SERVER}/png/{encoded}"
+
+    print("Fetching diagram from:", url)
+    resp = requests.get(url)
+    resp.raise_for_status()
+
+    with open(filename, "wb") as f:
+        f.write(resp.content)
+    print(f"✅ Diagram saved as {filename}")
+
+# --- Step 4: Run ---
+if __name__ == "__main__":
+    generate_diagram(uml_text, "activity.png")
